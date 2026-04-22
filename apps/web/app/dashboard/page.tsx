@@ -37,27 +37,16 @@ function EventRowSkeleton() {
   );
 }
 
-// generate a random user id OUTSIDE the component
-// so it's not called during render
-function getRandomUserId() {
-  const num = Math.floor(Math.random() * 5) + 1;
-  return 'demo-user-' + num;
-}
-
 export default function DashboardPage() {
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
+  const [targetUserId, setTargetUserId] = useState('demo-user-1');
 
-  // use a ref to track if component is mounted
-  // prevents state updates after unmount
   const mountedRef = useRef(true);
 
-  // ── FETCH EVENTS ────────────────────────────
-  // defined outside useEffect with useRef
-  // to avoid the cascading renders warning
   const fetchEventsRef = useRef(async () => {
     try {
       const data = await getEvents(50);
@@ -79,38 +68,29 @@ export default function DashboardPage() {
 
   useEffect(() => {
     mountedRef.current = true;
-
-    // initial fetch
     fetchEventsRef.current();
-
-    // poll every 3 seconds
     const interval = setInterval(() => {
       fetchEventsRef.current();
     }, 3000);
-
     return () => {
       mountedRef.current = false;
       clearInterval(interval);
     };
-  }, []); // empty deps — only runs once on mount
+  }, []);
 
   const handleRefresh = () => {
     fetchEventsRef.current();
   };
 
-  // ── SEND TEST EVENT ─────────────────────────
   const sendTestEvent = async (eventType: string) => {
     setSending(true);
     try {
-      // generate random user outside render
-      const userId = getRandomUserId();
       await ingestEvent({
         event_id: uuidv4(),
-        user_id: userId,
+        user_id: targetUserId.trim(),
         event_type: eventType,
         payload: { source: 'dashboard-demo' },
       });
-      // fetch after sending
       await fetchEventsRef.current();
     } catch (_err) {
       setError('Failed to send test event');
@@ -124,18 +104,13 @@ export default function DashboardPage() {
 
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Live Event Dashboard</h1>
-          <p className="text-muted-foreground text-sm mt-1">
+          <h1 className="text-xl sm:text-2xl font-bold">Live Event Dashboard</h1>
+          <p className="text-muted-foreground text-xs sm:text-sm mt-1">
             Auto-refreshes every 3 seconds
             {lastRefresh && ` · Last updated ${lastRefresh.toLocaleTimeString()}`}
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleRefresh}
-          disabled={loading}
-        >
+        <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading}>
           Refresh
         </Button>
       </div>
@@ -144,23 +119,37 @@ export default function DashboardPage() {
         <CardHeader>
           <CardTitle className="text-base">Send Test Event</CardTitle>
           <CardDescription>
-            Manually fire a test event to see it appear in the feed below
+            Type a user ID and fire events to test persona generation
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
+          <div className="flex gap-2 items-center">
+            <span className="text-sm text-muted-foreground shrink-0">User ID:</span>
+            <input
+              type="text"
+              value={targetUserId}
+              onChange={e => setTargetUserId(e.target.value)}
+              placeholder="e.g. demo-user-1"
+              className="border rounded px-3 py-1.5 text-sm flex-1 max-w-xs bg-background"
+            />
+          </div>
           <div className="flex flex-wrap gap-2">
             {['page_view', 'button_click', 'purchase', 'sign_up'].map(type => (
               <Button
                 key={type}
                 variant="outline"
                 size="sm"
-                disabled={sending}
+                disabled={sending || !targetUserId.trim()}
                 onClick={() => sendTestEvent(type)}
               >
                 {sending ? 'Sending...' : type}
               </Button>
             ))}
           </div>
+          <p className="text-xs text-muted-foreground">
+            Send 50+ events for the same user to trigger AI persona generation.
+            Then search that user ID on the Personas page.
+          </p>
         </CardContent>
       </Card>
 
@@ -179,10 +168,10 @@ export default function DashboardPage() {
         </CardHeader>
         <CardContent className="p-0">
 
-          <div className="grid grid-cols-4 gap-4 px-4 py-2 text-xs font-medium text-muted-foreground border-b bg-muted/50">
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 sm:gap-4 px-4 py-2 text-xs font-medium text-muted-foreground border-b bg-muted/50">
             <span>User ID</span>
             <span>Event Type</span>
-            <span>Payload</span>
+            <span className="hidden sm:block">Payload</span>
             <span className="text-right">Time</span>
           </div>
 
@@ -201,7 +190,7 @@ export default function DashboardPage() {
           {!loading && events.map((event, index) => (
             <div
               key={event.id}
-              className={`grid grid-cols-4 gap-4 px-4 py-3 text-sm border-b last:border-0 hover:bg-muted/30 transition-colors ${
+              className={`grid grid-cols-3 sm:grid-cols-4 gap-2 sm:gap-4 px-4 py-3 text-sm border-b last:border-0 hover:bg-muted/30 transition-colors ${
                 index === 0 ? 'bg-primary/5' : ''
               }`}
             >
@@ -213,7 +202,7 @@ export default function DashboardPage() {
                   {event.event_type}
                 </Badge>
               </span>
-              <span className="text-muted-foreground text-xs truncate">
+              <span className="hidden sm:block text-muted-foreground text-xs truncate">
                 {event.payload
                   ? JSON.stringify(event.payload).slice(0, 40) + '...'
                   : '—'}

@@ -1,5 +1,4 @@
 services:
-
   postgres:
     image: postgres:15-alpine
     container_name: segment-postgres
@@ -23,6 +22,8 @@ services:
     command: gcloud beta emulators pubsub start --host-port=0.0.0.0:8085
     ports:
       - "8085:8085"
+    # restart pubsub fresh if it crashes
+    restart: unless-stopped
 
 volumes:
   postgres_data:
