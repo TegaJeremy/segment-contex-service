@@ -111,6 +111,14 @@ npm run dev:web
 
 # Testing
 
+bonous- run all at once from the base file
+-npm run docker:up
+-npm- run dev
+-npm run test
+-npm run test:coverage
+this start up every service we have 
+
+other methods of running the project
 1-Run API tests
 cd apps/api
 npm test

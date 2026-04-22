@@ -1,13 +1,12 @@
-// dotenv MUST be the very first import
-// before anything that reads process.env
+
 import dotenv from 'dotenv';
 import path from 'path';
 
-// load the right .env file based on NODE_ENV
+
 const envFile = process.env.NODE_ENV === 'test' ? '.env.test' : '.env';
 dotenv.config({ path: path.resolve(__dirname, '..', envFile) });
 
-// NOW import everything else
+
 import { createApp } from './app';
 import { env } from './config/env';
 import { runMigrations } from '@segment/db';

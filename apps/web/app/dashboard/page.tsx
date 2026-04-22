@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { getEvents, ingestEvent, Event } from '@/lib/api';
+import { getEvents, ingestEvent, createEventStream, Event } from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -42,58 +42,74 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
+  const [connected, setConnected] = useState(false);
   const [targetUserId, setTargetUserId] = useState('demo-user-1');
-
   const mountedRef = useRef(true);
-
-  const fetchEventsRef = useRef(async () => {
-    try {
-      const data = await getEvents(50);
-      if (mountedRef.current) {
-        setEvents(data);
-        setError(null);
-        setLastRefresh(new Date());
-      }
-    } catch (_err) {
-      if (mountedRef.current) {
-        setError('Failed to fetch events. Is the API running?');
-      }
-    } finally {
-      if (mountedRef.current) {
-        setLoading(false);
-      }
-    }
-  });
 
   useEffect(() => {
     mountedRef.current = true;
-    fetchEventsRef.current();
-    const interval = setInterval(() => {
-      fetchEventsRef.current();
-    }, 3000);
+
+    getEvents(50).then(data => {
+      if (mountedRef.current) {
+        setEvents(data);
+        setLoading(false);
+      }
+    }).catch(() => {
+      if (mountedRef.current) {
+        setError('Failed to fetch events. Is the API running?');
+        setLoading(false);
+      }
+    });
+
     return () => {
       mountedRef.current = false;
-      clearInterval(interval);
     };
   }, []);
 
-  const handleRefresh = () => {
-    fetchEventsRef.current();
-  };
+  useEffect(() => {
+    const cleanup = createEventStream(
+      (newEvent) => {
+        if (mountedRef.current) {
+          setEvents(prev => {
+            const withoutOptimistic = prev.filter(e => e.id !== newEvent.id);
+            return [newEvent, ...withoutOptimistic].slice(0, 50);
+          });
+          setError(null);
+        }
+      },
+      () => { if (mountedRef.current) setConnected(true); },
+      () => { if (mountedRef.current) setConnected(false); }
+    );
+
+    return () => { cleanup(); };
+  }, []);
 
   const sendTestEvent = async (eventType: string) => {
+    if (!targetUserId.trim()) return;
     setSending(true);
+    setError(null);
+
+    const optimisticEvent: Event = {
+      id: uuidv4(),
+      tenant_id: 'optimistic',
+      user_id: targetUserId.trim(),
+      event_type: eventType,
+      payload: { source: 'dashboard-demo' },
+      created_at: new Date().toISOString(),
+    };
+
+    setEvents(prev => [optimisticEvent, ...prev].slice(0, 50));
+
     try {
       await ingestEvent({
-        event_id: uuidv4(),
+        event_id: optimisticEvent.id,
         user_id: targetUserId.trim(),
         event_type: eventType,
         payload: { source: 'dashboard-demo' },
       });
-      await fetchEventsRef.current();
     } catch (_err) {
-      setError('Failed to send test event');
+      setEvents(prev => prev.filter(e => e.id !== optimisticEvent.id));
+      setError('Failed to send event. Please try again.');
     } finally {
       setSending(false);
     }
@@ -105,14 +121,13 @@ export default function DashboardPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold">Live Event Dashboard</h1>
-          <p className="text-muted-foreground text-xs sm:text-sm mt-1">
-            Auto-refreshes every 3 seconds
-            {lastRefresh && ` · Last updated ${lastRefresh.toLocaleTimeString()}`}
-          </p>
+          <div className="flex items-center gap-2 mt-1">
+            <div className={`w-2 h-2 rounded-full ${connected ? 'bg-green-500' : 'bg-yellow-500'}`} />
+            <p className="text-muted-foreground text-xs sm:text-sm">
+              {connected ? 'Connected, receiving events in real time' : 'Connecting...'}
+            </p>
+          </div>
         </div>
-        <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading}>
-          Refresh
-        </Button>
       </div>
 
       <Card>
@@ -148,7 +163,6 @@ export default function DashboardPage() {
           </div>
           <p className="text-xs text-muted-foreground">
             Send 50+ events for the same user to trigger AI persona generation.
-            Then search that user ID on the Personas page.
           </p>
         </CardContent>
       </Card>
@@ -192,7 +206,7 @@ export default function DashboardPage() {
               key={event.id}
               className={`grid grid-cols-3 sm:grid-cols-4 gap-2 sm:gap-4 px-4 py-3 text-sm border-b last:border-0 hover:bg-muted/30 transition-colors ${
                 index === 0 ? 'bg-primary/5' : ''
-              }`}
+              } ${event.tenant_id === 'optimistic' ? 'opacity-60' : ''}`}
             >
               <span className="font-mono text-xs truncate" title={event.user_id}>
                 {event.user_id}

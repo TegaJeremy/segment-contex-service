@@ -1,4 +1,4 @@
-// dotenv MUST be first before any other imports
+
 import dotenv from 'dotenv';
 import path from 'path';
 
